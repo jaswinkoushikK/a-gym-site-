@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import axios from 'axios';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { apiRequest, getToken, setToken } from '../api.js';
 
 function LoginForm({ onLogin }) {
   const [email, setEmail] = useState('');
@@ -8,60 +9,106 @@ function LoginForm({ onLogin }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const res = await axios.post('/api/login', { email, password });
-    onLogin(res.data.token, res.data.user);
     setError('');
+    try {
+      const data = await apiRequest('/api/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      if (data.user?.role !== 'owner') {
+        setError('Owner account required.');
+        return;
+      }
+      setToken(data.token);
+      onLogin(data.user);
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   return (
-    <div style={{ maxWidth: 360, margin: '2rem auto', padding: 2rem, border: '1px solid #e2e8f0', borderRadius: 6 }}>
-      <h2 style={{ textAlign: 'center', marginBottom: 1.5 }}>Log in as owner</h2>
-      {error && <p style={{ color: 'red', textAlign: 'center', marginBottom: 1rem }}>{error}</p>}
-      <form onSubmit={handleSubmit} style={{ marginTop: 1rem }}>
-        <input placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} required style={{ width: '100%', padding: 0.5rem, marginBottom: 0.5rem }} />
-        <input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} required style={{ width: '100%', padding: 0.5rem }} />
-        <button type="submit" style={{ width: '100%', padding: 0.5rem }}>Sign in</button>
+    <div style={{ maxWidth: 360, margin: '2rem auto', padding: '2rem', border: '1px solid #e2e8f0', borderRadius: 6 }}>
+      <h2 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Log in as owner</h2>
+      {error && <p style={{ color: 'red', textAlign: 'center', marginBottom: '1rem' }}>{error}</p>}
+      <form onSubmit={handleSubmit} style={{ marginTop: '1rem' }}>
+        <input
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+          style={{ width: '100%', padding: '0.5rem', marginBottom: '0.5rem', boxSizing: 'border-box' }}
+        />
+        <input
+          type="password"
+          placeholder="Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          style={{ width: '100%', padding: '0.5rem', marginBottom: '0.75rem', boxSizing: 'border-box' }}
+        />
+        <button type="submit" style={{ width: '100%', padding: '0.5rem' }}>Sign in</button>
       </form>
+      <p style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.9rem' }}>
+        <Link to="/">Customer portal</Link>
+      </p>
     </div>
   );
 }
 
-function Dashboard({ trainers }) {
+function Dashboard({ refreshKey }) {
   const [expiring, setExpiring] = useState([]);
   const [overdue, setOverdue] = useState([]);
-  const [load, setLoad] = useState({ members: 0, expiring: 0, unpaid: 0, trainers: 0, available: 0 });
+  const [counts, setCounts] = useState({
+    members: 0,
+    expiringSoon: 0,
+    unpaid: 0,
+    trainers: 0,
+    trainersAvailable: 0,
+  });
+  const [error, setError] = useState('');
 
   useEffect(() => {
     let ignore = false;
-    axios.get('/api/owner/dashboard').then(r => {
-      if (!ignore) { setExpiring(r.data.expiringSoon); setOverdue(r.data.overdueMembers); setLoad(r.data.counts); }
-    });
-    return () => { ignore = true; };
-  }, []);
+    apiRequest('/api/owner/dashboard')
+      .then((data) => {
+        if (!ignore) {
+          setExpiring(data.expiringSoon || []);
+          setOverdue(data.overdueMembers || []);
+          setCounts(data.counts || counts);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) setError(err.message);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [refreshKey]);
 
   return (
-    <div style={{ padding: 1rem }}>
+    <div style={{ padding: '1rem' }}>
       <h2>Gym Dashboard</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit', gap: '1rem', marginBottom: 1rem }}>
-        <div style={{ background: '#e2e8f0', padding: 1rem, borderRadius: 6 }}>Members: {load.members}</div>
-        <div style={{ background: '#e2e8f0', padding: 1rem, borderRadius: 6 }}>Expiring: {load.expiring}</div>
-        <div style={{ background: '#e2e8f0', padding: 1rem, borderRadius: 6 }}>Unpaid: {load.unpaid}</div>
-        <div style={{ background: '#e2e8f0', padding: 1rem, borderRadius: 6 }}>Trainers: {load.trainers}</div>
-        <div style={{ background: '#e2e8f0', padding: 1rem, borderRadius: 6 }}>Available: {load.trainersAvailable}</div>
+      {error && <p style={{ color: 'red' }}>{error}</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
+        <div style={{ background: '#e2e8f0', padding: '1rem', borderRadius: 6 }}>Members: {counts.members}</div>
+        <div style={{ background: '#e2e8f0', padding: '1rem', borderRadius: 6 }}>Expiring: {counts.expiringSoon}</div>
+        <div style={{ background: '#e2e8f0', padding: '1rem', borderRadius: 6 }}>Unpaid: {counts.unpaid}</div>
+        <div style={{ background: '#e2e8f0', padding: '1rem', borderRadius: 6 }}>Trainers: {counts.trainers}</div>
+        <div style={{ background: '#e2e8f0', padding: '1rem', borderRadius: 6 }}>Available: {counts.trainersAvailable}</div>
       </div>
-      <h3>Expiring soon (≤7 days)</h3>
+      <h3>Expiring soon (&le;7 days)</h3>
       <ul>
-        {expiring.map(m => (
+        {expiring.map((m) => (
           <li key={m.customerId}>
-            {m.customerName} – {m.plan} – ends {new Date(m.endDate).toLocaleDateString()} ({m.daysRemaining} days left)
+            {m.customerName} - {m.plan} - ends {new Date(m.endDate).toLocaleDateString()} ({m.daysRemaining} days left)
           </li>
         ))}
       </ul>
       <h3>Overdue members</h3>
       <ul>
-        {overdue.map(m => (
+        {overdue.map((m) => (
           <li key={m.customerId}>
-            {m.customerName} – {m.plan} – ended {new Date(m.endDate).toLocaleDateString()} ({m.daysOverdue} days overdue)
+            {m.customerName} - {m.plan} - ended {new Date(m.endDate).toLocaleDateString()} ({m.daysOverdue} days overdue)
           </li>
         ))}
       </ul>
@@ -69,51 +116,110 @@ function Dashboard({ trainers }) {
   );
 }
 
-function TrainerManagement({ trainers, onReassign }) {
-  const [form, setForm] = useState({ name: '', email: '', specialty: '', rate: '', active: true });
-  const [clientList, setClientList] = useState([]);
-  const [assignForm, setAssignForm] = useState({ customer_id: '' });
-
-  useEffect(() => {
-    axios.get('/api/owner/trainers').then(r => {
-      setForm(r.data[0] || {});
-      setClientList(r.data.map(t => ({ id: t.id, name: t.name, clientCount: t.clientCount })));
-    });
-  }, []);
+function TrainerManagement({ trainers, onRefresh }) {
+  const [form, setForm] = useState({ name: '', email: '', specialty: '', rate_per_session: '', active: true });
+  const [assignForm, setAssignForm] = useState({ trainer_id: '', customer_id: '' });
+  const [message, setMessage] = useState('');
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    await axios.post('/api/owner/trainers', form);
-    setForm({ name: '', email: '', specialty: '', rate: '', active: true });
-    useEffect(() => {}, []);
+    setMessage('');
+    try {
+      await apiRequest('/api/owner/trainers', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          rate_per_session: Number(form.rate_per_session || 0),
+        }),
+      });
+      setForm({ name: '', email: '', specialty: '', rate_per_session: '', active: true });
+      setMessage('Trainer saved.');
+      onRefresh();
+    } catch (err) {
+      setMessage(err.message);
+    }
   };
 
-  const handleReassign = async (e) => {
+  const handleAssign = async (e) => {
     e.preventDefault();
-    await axios.post('/api/owner/trainers/reassign', {});
-    if (onReassign) onReassign();
+    setMessage('');
+    try {
+      await apiRequest(`/api/owner/trainers/${assignForm.trainer_id}/clients`, {
+        method: 'POST',
+        body: JSON.stringify({ customer_id: Number(assignForm.customer_id) }),
+      });
+      setAssignForm({ trainer_id: '', customer_id: '' });
+      setMessage('Client assigned.');
+      onRefresh();
+    } catch (err) {
+      setMessage(err.message);
+    }
   };
 
   return (
-    <div style={{ marginTop: 2rem }}>
+    <div style={{ marginTop: '2rem', padding: '1rem' }}>
       <h3>Trainers</h3>
-      <pre style={{ fontSize: 12, marginBottom: 1rem, whiteSpace: 'pre-wrap' }}>{JSON.stringify(trainers, null, 2)}</pre>
-      <button onClick={handleReassign} style={{ marginBottom: 0.5rem }}>Refresh trainer list</button>
-      <h4>Add / edit trainer</h4>
-      <form onSubmit={handleCreate} style={{ marginBottom: 1rem }}>
-        <input name="name" defaultValue={form.name} placeholder="Name" required style={{ width: '48%', padding: 0.5rem, marginRight: 1rem }} />
-        <input name="email" defaultValue={form.email} placeholder="Email" required style={{ width: '48%', padding: 0.5rem }} />
-        <input name="specialty" defaultValue={form.specialty} placeholder="Specialty" style={{ width: '100%', padding: 0.5rem, marginBottom: 0.5rem }} />
-        <input name="rate" defaultValue={form.rate} placeholder="Rate per session" type="number" style={{ width: '48%', padding: 0.5rem }} />
+      {message && <p>{message}</p>}
+      <pre style={{ fontSize: 12, marginBottom: '1rem', whiteSpace: 'pre-wrap' }}>
+        {JSON.stringify(trainers, null, 2)}
+      </pre>
+      <button onClick={onRefresh} style={{ marginBottom: '1rem' }}>Refresh trainer list</button>
+      <h4>Add trainer</h4>
+      <form onSubmit={handleCreate} style={{ marginBottom: '1rem', display: 'grid', gap: '0.5rem', maxWidth: 480 }}>
+        <input
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          placeholder="Name"
+          required
+          style={{ padding: '0.5rem' }}
+        />
+        <input
+          type="email"
+          value={form.email}
+          onChange={(e) => setForm({ ...form, email: e.target.value })}
+          placeholder="Email"
+          required
+          style={{ padding: '0.5rem' }}
+        />
+        <input
+          value={form.specialty}
+          onChange={(e) => setForm({ ...form, specialty: e.target.value })}
+          placeholder="Specialty"
+          style={{ padding: '0.5rem' }}
+        />
+        <input
+          value={form.rate_per_session}
+          onChange={(e) => setForm({ ...form, rate_per_session: e.target.value })}
+          placeholder="Rate per session"
+          type="number"
+          style={{ padding: '0.5rem' }}
+        />
         <label>
-          <input type="checkbox" checked={form.active} defaultChecked={form.active} name="active" />
+          <input
+            type="checkbox"
+            checked={form.active}
+            onChange={(e) => setForm({ ...form, active: e.target.checked })}
+          />{' '}
           Active
         </label>
         <button type="submit">Save trainer</button>
       </form>
       <h4>Assign client to trainer</h4>
-      <form onSubmit={async (e) => { e.preventDefault(); const cid = e.target.customer_id.value; await axios.post('/api/owner/trainers/clients', { customer_id: cid }); setAssignForm({ customer_id: '' }); }}>
-        <input name="customer_id" defaultValue={assignForm.customer_id} placeholder="Customer ID" required style={{ width: '50%', padding: 0.5rem }} />
+      <form onSubmit={handleAssign} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <input
+          value={assignForm.trainer_id}
+          onChange={(e) => setAssignForm({ ...assignForm, trainer_id: e.target.value })}
+          placeholder="Trainer ID"
+          required
+          style={{ padding: '0.5rem' }}
+        />
+        <input
+          value={assignForm.customer_id}
+          onChange={(e) => setAssignForm({ ...assignForm, customer_id: e.target.value })}
+          placeholder="Customer ID"
+          required
+          style={{ padding: '0.5rem' }}
+        />
         <button type="submit">Assign</button>
       </form>
     </div>
@@ -123,23 +229,54 @@ function TrainerManagement({ trainers, onReassign }) {
 export default function AppOwner() {
   const [user, setUser] = useState(null);
   const [trainers, setTrainers] = useState([]);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  useEffect(() => {
-    axios.get('/api/me').then(r => { setUser(r.data.user); if (r.data.user.role === 'owner') axios.get('/api/owner/trainers').then(r => setTrainers(r.data)); });
+  const loadTrainers = useCallback(() => {
+    apiRequest('/api/owner/trainers')
+      .then((data) => setTrainers(data || []))
+      .catch(() => {});
   }, []);
 
-  if (!user?.role || user.role !== 'owner') {
-    return <LoginForm onLogin={(token, u) => { setUser(u); }} />;
+  useEffect(() => {
+    if (!getToken()) return;
+    apiRequest('/api/me')
+      .then((data) => {
+        if (data?.role === 'owner') {
+          setUser(data);
+        }
+      })
+      .catch(() => {
+        setToken(null);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (user?.role === 'owner') {
+      loadTrainers();
+    }
+  }, [user, refreshKey, loadTrainers]);
+
+  const handleRefresh = () => setRefreshKey((k) => k + 1);
+
+  const handleLogout = () => {
+    setToken(null);
+    setUser(null);
+    setTrainers([]);
+  };
+
+  if (!user || user.role !== 'owner') {
+    return <LoginForm onLogin={setUser} />;
   }
 
   return (
     <div style={{ minHeight: '100vh', fontFamily: 'system-ui, sans-serif' }}>
-      <header style={{ background: #1e293b, color: #fff, padding: 1rem }}>
+      <header style={{ background: '#1e293b', color: '#fff', padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span>Owner Dashboard</span>
+        <button onClick={handleLogout}>Log out</button>
       </header>
-      <main style={{ padding: 1rem }}>
-        <Dashboard trainers={trainers} />
-        <TrainerManagement trainers={trainers} onReassign={() => { useEffect(() => {}, []); }} />
+      <main style={{ padding: '1rem', maxWidth: 960, margin: '0 auto' }}>
+        <Dashboard refreshKey={refreshKey} />
+        <TrainerManagement trainers={trainers} onRefresh={handleRefresh} />
       </main>
     </div>
   );
